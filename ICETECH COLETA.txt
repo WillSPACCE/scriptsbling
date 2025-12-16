@@ -1,0 +1,122 @@
+// ==UserScript==
+// @name         DEV Coletar Intranet (Produção Final)
+// @namespace    http://tampermonkey.net/
+// @version      6.0
+// @match        http://intranet.fagundez.com/*
+// @grant        GM_setClipboard
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    function criarBotao() {
+        if (document.getElementById("btnColetarDEV")) return;
+
+        const btn = document.createElement("div");
+        btn.id = "btnColetarDEV";
+        btn.textContent = "📥";
+        btn.title = "Coletar DEV";
+        Object.assign(btn.style, {
+            position: "fixed",
+            bottom: "20px",
+            right: "20px",
+            width: "42px",
+            height: "42px",
+            background: "#616161",
+            color: "#fff",
+            borderRadius: "50%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+            zIndex: "9999",
+            fontSize: "20px",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.3)"
+        });
+
+        btn.onclick = coletar;
+        document.body.appendChild(btn);
+    }
+
+    function coletar() {
+        const produtosMap = new Map();
+        const linhas = document.querySelectorAll("tbody tr");
+
+        linhas.forEach(tr => {
+            const texto = tr.innerText.replace(/\s+/g, ' ').trim();
+            if (!texto) return;
+
+            let codigo = null;
+            let quantidade = null;
+
+            // ─────────────────────────────────────
+            // PRIORIDADE 1 → Cod: XXXXX | Qtdade: N
+            // ─────────────────────────────────────
+            let m = texto.match(/Cod\s*:\s*(\d+).*?Qtdade\s*:\s*(\d+)/i);
+            if (m) {
+                codigo = m[1];
+                quantidade = parseInt(m[2], 10);
+            }
+
+            // ─────────────────────────────────────
+            // PRIORIDADE 2 → N x CÓDIGO (SKU)
+            // ─────────────────────────────────────
+            if (!codigo) {
+                m = texto.match(/(\d+)\s*x\s*(\d{4,})/i);
+                if (m) {
+                    quantidade = parseInt(m[1], 10);
+                    codigo = m[2];
+                }
+            }
+
+            // ─────────────────────────────────────
+            // FALLBACK → SKU XXXXX (se ainda faltar)
+            // ─────────────────────────────────────
+            if (!codigo) {
+                m = texto.match(/SKU\s*(\d{4,})/i);
+                if (m) {
+                    codigo = m[1];
+                    quantidade = quantidade ?? 1;
+                }
+            }
+
+            if (!codigo || !quantidade || quantidade <= 0) return;
+
+            if (produtosMap.has(codigo)) {
+                produtosMap.get(codigo).quantidade += quantidade;
+            } else {
+                produtosMap.set(codigo, { codigo, quantidade });
+            }
+        });
+
+        const produtos = Array.from(produtosMap.values());
+        if (!produtos.length) {
+            alert("❌ Nenhum produto encontrado");
+            return;
+        }
+
+        const dados = {
+            tipo: "DEV_PRODUTOS",
+            timestamp: Date.now(),
+            produtos
+        };
+
+        const textoFinal =
+            "###DEV_START###" +
+            JSON.stringify(dados) +
+            "###DEV_END###";
+
+        GM_setClipboard(textoFinal);
+        localStorage.setItem("DEV_BACKUP", textoFinal);
+
+        alert(
+            `✅ ${produtos.length} produto(s) coletado(s)\n\n` +
+            produtos
+                .sort((a, b) => a.codigo.localeCompare(b.codigo))
+                .map(p => `Cód ${p.codigo} → Qtd ${p.quantidade}`)
+                .join('\n')
+        );
+    }
+
+    setTimeout(criarBotao, 1000);
+})();

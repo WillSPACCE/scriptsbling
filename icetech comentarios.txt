@@ -1,0 +1,204 @@
+// ==UserScript==
+// @name         Intranet - Observações Automáticas (Topo Ajustado)
+// @namespace    http://intranet.fagundez.com/
+// @version      1.4
+// @description  Botão flutuante mais baixo para observações
+// @match        http://intranet.fagundez.com/*
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    let i = 0;
+    let botoes = [];
+
+    // =========================
+    // ESTILOS (AJUSTADO PARA FICAR MAIS PARA BAIXO)
+    // =========================
+    const style = document.createElement("style");
+    style.innerHTML = `
+        #tm-fab {
+            position: fixed;
+            top: 50px;  /* Ajustado para um pouco mais abaixo */
+            right: 12px;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: rgba(0,0,0,0.45);
+            backdrop-filter: blur(8px);
+            color: #fff;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 99999;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+            transition: transform .2s, background .2s;
+        }
+
+        #tm-fab:hover {
+            transform: scale(1.08);
+            background: rgba(0,0,0,0.65);
+        }
+
+        #tm-panel {
+            position: fixed;
+            top: 96px;  /* Ajustado para um pouco mais abaixo */
+            right: 12px;
+            width: 240px;
+            padding: 12px;
+            border-radius: 12px;
+            background: rgba(255,255,255,0.18);
+            backdrop-filter: blur(14px);
+            box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+            z-index: 99999;
+            display: none;
+            font-family: Inter, Arial, sans-serif;
+        }
+
+        #tm-panel label {
+            color: #fff;
+            font-size: 11px;
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        #tm-panel input {
+            width: 100%;
+            padding: 7px 9px;
+            border-radius: 9px;
+            border: none;
+            outline: none;
+            font-size: 12px;
+            margin-bottom: 8px;
+        }
+
+        #tm-panel button {
+            width: 100%;
+            padding: 7px;
+            border-radius: 9px;
+            border: none;
+            cursor: pointer;
+            background: #111;
+            color: #fff;
+            font-size: 12px;
+            transition: background .2s;
+        }
+
+        #tm-panel button:hover {
+            background: #000;
+        }
+    `;
+    document.head.appendChild(style);
+
+    // =========================
+    // BOTÃO LÁPIS
+    // =========================
+    const fab = document.createElement("div");
+    fab.id = "tm-fab";
+    fab.innerHTML = "✏️";
+    document.body.appendChild(fab);
+
+    // =========================
+    // PAINEL OCULTO
+    // =========================
+    const panel = document.createElement("div");
+    panel.id = "tm-panel";
+    panel.innerHTML = `
+        <label>Comentário automático</label>
+        <input type="text" id="tm-comentario" placeholder="Digite o comentário" />
+        <button id="tm-executar">Executar</button>
+    `;
+    document.body.appendChild(panel);
+
+    // ABRIR / FECHAR
+    fab.addEventListener("click", () => {
+        panel.style.display = panel.style.display === "block" ? "none" : "block";
+        document.getElementById("tm-comentario").focus();
+    });
+
+    // =========================
+    // FUNÇÕES AUXILIARES
+    // =========================
+    function esperar(seletor, callback, contexto = document) {
+        const timer = setInterval(() => {
+            const el = contexto.querySelector(seletor);
+            if (el) {
+                clearInterval(timer);
+                callback(el);
+            }
+        }, 100);
+    }
+
+    function getPopupAberto() {
+        const modais = document.querySelectorAll('.modal, [role="dialog"], .popup');
+        for (let modal of modais) {
+            const estilo = window.getComputedStyle(modal);
+            if (estilo.display !== 'none' && estilo.visibility !== 'hidden') {
+                return modal;
+            }
+        }
+        return document;
+    }
+
+    // =========================
+    // PROCESSAMENTO
+    // =========================
+    function processar(comentario) {
+        if (i >= botoes.length) {
+            alert("✔ Observações finalizadas!");
+            return;
+        }
+
+        botoes[i].click();
+
+        setTimeout(() => {
+            const popup = getPopupAberto();
+
+            esperar("input[name='novo-status']", campo => {
+                campo.value = comentario;
+                campo.dispatchEvent(new Event('input', { bubbles: true }));
+
+                esperar("input.btn.btn-default.right", botao => {
+                    botao.click();
+
+                    setTimeout(() => {
+                        const fechar = document.querySelector("#fecha-obs");
+                        if (fechar) fechar.click();
+
+                        i++;
+                        setTimeout(() => processar(comentario), 350);
+                    }, 250);
+
+                }, popup);
+
+            }, popup);
+
+        }, 200);
+    }
+
+    // =========================
+    // EXECUTAR
+    // =========================
+    document.getElementById("tm-executar").addEventListener("click", () => {
+        const comentario = document.getElementById("tm-comentario").value.trim();
+        if (!comentario) {
+            alert("Digite um comentário");
+            return;
+        }
+
+        botoes = document.querySelectorAll("button.campo_obs");
+        if (!botoes.length) {
+            alert("Nenhum botão Obs encontrado");
+            return;
+        }
+
+        i = 0;
+        panel.style.display = "none";
+        processar(comentario);
+    });
+
+})();

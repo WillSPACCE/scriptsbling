@@ -1,0 +1,95 @@
+// ==UserScript==
+// @name         Bling - Auto Preenchimento ICMS CST 51 e 20
+// @namespace    http://tampermonkey.net/
+// @version      1.0
+// @match        https://www.bling.com.br/*
+// @grant        none
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    console.log("✅ Bling ICMS AutoFill carregado");
+
+    const TRIBUTACAO = {
+        "51": {
+            baseIcms: "100,0000",
+            baseIcmsDiferimento: "38,4600",
+            aliquotaIcms: "19,5000",
+            cBenef: "PR830001"
+        },
+        "20": {
+            baseIcms: "35,9000",
+            aliquotaIcms: "19,5000",
+            cBenef: "PR820047"
+        }
+    };
+
+    function dispararEventos(el) {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function preencher(cst) {
+        const cfg = TRIBUTACAO[cst];
+        if (!cfg) return;
+
+        console.log(`🧾 Preenchendo CST ${cst}`);
+
+        const base = document.querySelector("#edBaseIcms");
+        const baseDif = document.querySelector("#edBaseIcmsDiferimento");
+        const aliq = document.querySelector("#edAliquotaIcms");
+        const cBenef = document.querySelector("#cBenef");
+
+        if (base && cfg.baseIcms) {
+            base.value = cfg.baseIcms;
+            dispararEventos(base);
+        }
+
+        if (baseDif) {
+            baseDif.value = cfg.baseIcmsDiferimento || "";
+            dispararEventos(baseDif);
+        }
+
+        if (aliq && cfg.aliquotaIcms) {
+            aliq.value = cfg.aliquotaIcms;
+            dispararEventos(aliq);
+        }
+
+        if (cBenef && cfg.cBenef) {
+            cBenef.value = cfg.cBenef;
+            dispararEventos(cBenef);
+        }
+    }
+
+    function monitorarSelect() {
+        const select = document.querySelector("#selectStIcms");
+        if (!select || select.dataset.autofill === "1") return;
+
+        select.dataset.autofill = "1";
+        console.log("👀 Monitorando CST ICMS");
+
+        let ultimoValor = select.value;
+
+        select.addEventListener("change", () => {
+            const atual = select.value;
+            if (atual !== ultimoValor) {
+                ultimoValor = atual;
+                if (TRIBUTACAO[atual]) {
+                    setTimeout(() => preencher(atual), 400);
+                }
+            }
+        });
+    }
+
+    const observer = new MutationObserver(() => {
+        monitorarSelect();
+    });
+
+    observer.observe(document.body, {
+        childList: true,
+        subtree: true
+    });
+
+    setInterval(monitorarSelect, 2000);
+})();

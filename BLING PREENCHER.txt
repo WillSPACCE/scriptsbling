@@ -1,0 +1,335 @@
+// ==UserScript==
+// @name         DEV Bling - Preencher NF
+// @namespace    http://tampermonkey.net/
+// @version      4.0
+// @match        https://www.bling.com.br/notas.fiscais.php*
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    let dadosImportar = null;
+    let processoAtivo = false;
+
+    function criarBotao() {
+        if (document.getElementById('btnDevImportar')) return;
+
+        const btn = document.createElement('div');
+        btn.id = 'btnDevImportar';
+        btn.innerHTML = '📦';
+        btn.title = 'Colar e Importar DEV';
+        btn.style.cssText = `
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            width: 42px;
+            height: 42px;
+            background: #2196f3;
+            color: #fff;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 20px;
+            z-index: 99999;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            transition: all 0.3s;
+        `;
+
+        btn.onmouseover = () => btn.style.transform = 'scale(1.1)';
+        btn.onmouseout = () => btn.style.transform = 'scale(1)';
+        btn.onclick = colarEImportar;
+        document.body.appendChild(btn);
+
+        verificarBackup();
+    }
+
+    function verificarBackup() {
+        try {
+            const backup = localStorage.getItem('DEV_BACKUP');
+            if (backup && backup.includes('###DEV_START###')) {
+                const btn = document.getElementById('btnDevImportar');
+                if (btn) {
+                    btn.style.background = '#28a745';
+                    btn.title = '✅ Dados detectados! Clique para importar';
+                }
+            }
+        } catch(e) {
+            console.error('Erro ao verificar backup:', e);
+        }
+    }
+
+    async function colarEImportar() {
+        const btn = document.getElementById('btnDevImportar');
+
+        // Se já está importando, PARAR o processo
+        if (processoAtivo) {
+            processoAtivo = false;
+            btn.style.background = '#f44336';
+            btn.title = '⛔ Processo cancelado!';
+            alert('⛔ Importação cancelada pelo usuário!');
+            setTimeout(() => {
+                btn.style.background = '#2196f3';
+                btn.title = 'Colar e Importar DEV';
+            }, 2000);
+            return;
+        }
+
+        processoAtivo = true;
+
+        try {
+            // Tentar ler do clipboard
+            let texto = await navigator.clipboard.readText();
+
+            // Se não tiver no clipboard, tentar localStorage
+            if (!texto || !texto.includes('###DEV_START###')) {
+                texto = localStorage.getItem('DEV_BACKUP');
+            }
+
+            if (!texto || !texto.includes('###DEV_START###')) {
+                processoAtivo = false;
+                alert('❌ Nenhum dado encontrado!\n\n1. Vá até o Intranet\n2. Clique em 📥 para coletar\n3. Volte aqui e clique em 📦');
+                return;
+            }
+
+            // Extrair dados
+            const match = texto.match(/###DEV_START###(.+?)###DEV_END###/);
+            if (!match) {
+                processoAtivo = false;
+                alert('❌ Formato de dados inválido!');
+                return;
+            }
+
+            const dados = JSON.parse(match[1]);
+            const produtos = dados.produtos;
+
+            if (!produtos || produtos.length === 0) {
+                processoAtivo = false;
+                alert('❌ Nenhum produto para importar!');
+                return;
+            }
+
+            // Confirmar importação
+            const confirma = confirm(
+                `📦 Importar ${produtos.length} produto(s)?\n\n` +
+                produtos.map(p => `Cód: ${p.codigo} | Qtd: ${p.quantidade}`).join('\n') +
+                `\n\n⚠️ Clique novamente no botão 📦 para CANCELAR durante a importação`
+            );
+
+            if (!confirma) {
+                processoAtivo = false;
+                return;
+            }
+
+            btn.style.background = '#ffc107';
+            btn.title = '⏳ Importando... (Clique para CANCELAR)';
+
+            // Importar produtos
+            let sucessos = 0;
+            let erros = 0;
+
+            for (let i = 0; i < produtos.length; i++) {
+                if (!processoAtivo) {
+                    console.log('❌ Processo cancelado pelo usuário');
+                    break;
+                }
+
+                const p = produtos[i];
+                btn.title = `⏳ Importando ${i + 1}/${produtos.length}: ${p.codigo}`;
+
+                try {
+                    await inserirItemInteligente(p.codigo, p.quantidade);
+                    sucessos++;
+                    console.log(`✅ [${i + 1}/${produtos.length}] ${p.codigo} importado`);
+                } catch (error) {
+                    erros++;
+                    console.error(`❌ [${i + 1}/${produtos.length}] Erro ao importar ${p.codigo}:`, error);
+                }
+            }
+
+            processoAtivo = false;
+
+            // Limpar backup
+            localStorage.removeItem('DEV_BACKUP');
+
+            btn.style.background = '#2196f3';
+            btn.title = 'Colar e Importar DEV';
+
+            // Resultado final
+            if (erros > 0) {
+                alert(`⚠️ Importação concluída com avisos:\n\n✅ Sucessos: ${sucessos}\n❌ Erros: ${erros}\n\nVerifique o console para detalhes.`);
+            } else {
+                alert(`✅ ${sucessos} produto(s) importado(s) com sucesso!`);
+            }
+
+        } catch (error) {
+            processoAtivo = false;
+            console.error('❌ Erro ao importar:', error);
+            alert('❌ Erro ao importar!\n\nVerifique se:\n1. Coletou os dados no Intranet\n2. Está na página correta do Bling');
+            btn.style.background = '#f44336';
+            setTimeout(() => {
+                btn.style.background = '#2196f3';
+                btn.title = 'Colar e Importar DEV';
+            }, 3000);
+        }
+    }
+
+    async function inserirItemInteligente(codigo, quantidade) {
+        if (!processoAtivo) return;
+
+        const produto = document.querySelector('#produto');
+        const qtd = document.querySelector('#quantidade');
+        const btnNovo = document.querySelector('#aNovaLinhaItem');
+
+        if (!produto || !qtd || !btnNovo) {
+            console.error('❌ Campos não encontrados no Bling!');
+            throw new Error('Campos não encontrados');
+        }
+
+        // 1. Limpar e focar no campo produto
+        produto.focus();
+        produto.value = '';
+        produto.dispatchEvent(new Event('input', { bubbles: true }));
+        await sleep(300);
+
+        if (!processoAtivo) return;
+
+        // 2. Digitar código caractere por caractere
+        console.log(`⌨️ Digitando código: ${codigo}`);
+        for (const c of codigo) {
+            if (!processoAtivo) return;
+            produto.value += c;
+            produto.dispatchEvent(new Event('input', { bubbles: true }));
+            await sleep(80);
+        }
+
+        // 3. Aguardar autocomplete aparecer
+        console.log('⏳ Aguardando autocomplete...');
+        await sleep(2000);
+
+        if (!processoAtivo) return;
+
+        // 4. Aguardar itens carregarem (máximo 10 tentativas)
+        let tentativas = 0;
+        let itens = [];
+
+        while (tentativas < 10) {
+            if (!processoAtivo) return;
+
+            itens = document.querySelectorAll('.ui-menu-item');
+            if (itens.length > 0) {
+                console.log(`✅ ${itens.length} itens encontrados!`);
+                break;
+            }
+            await sleep(500);
+            tentativas++;
+        }
+
+        if (itens.length === 0) {
+            throw new Error(`❌ Nenhum item encontrado para código: ${codigo}`);
+        }
+
+        // 5. BUSCAR ITEM CORRETO (testando vários padrões)
+        let posicaoCorreta = -1;
+
+        console.log(`🔍 Procurando código: ${codigo}`);
+
+        itens.forEach((item, index) => {
+            const texto = item.textContent.toLowerCase();
+            const codigoLower = codigo.toLowerCase();
+
+            // Testar vários padrões de busca
+            const padroes = [
+                `cód.: ${codigoLower}`,
+                `código: ${codigoLower}`,
+                `cod.: ${codigoLower}`,
+                `codigo: ${codigoLower}`,
+                `- ${codigoLower}`,
+                ` ${codigoLower} `,
+                `cód.:${codigoLower}`,
+                `código:${codigoLower}`
+            ];
+
+            const encontrou = padroes.some(padrao => texto.includes(padrao));
+
+            if (encontrou && posicaoCorreta === -1) {
+                posicaoCorreta = index;
+                console.log(`   ✅ Item ${index + 1}: ${item.textContent.substring(0, 60)}...`);
+            }
+        });
+
+        if (posicaoCorreta === -1) {
+            console.warn('⚠️ Código exato não encontrado, usando primeiro item');
+            posicaoCorreta = 0;
+        }
+
+        // 6. NAVEGAR até o item correto usando ArrowDown
+        if (posicaoCorreta > 0) {
+            console.log(`⬇️ Navegando ${posicaoCorreta}x com ArrowDown...`);
+            for (let i = 0; i < posicaoCorreta; i++) {
+                if (!processoAtivo) return;
+
+                produto.dispatchEvent(new KeyboardEvent('keydown', {
+                    key: 'ArrowDown',
+                    keyCode: 40,
+                    which: 40,
+                    bubbles: true
+                }));
+                await sleep(150);
+            }
+        }
+
+        if (!processoAtivo) return;
+
+        // 7. Verificar item selecionado
+        const ativo = document.querySelector('.ui-state-active');
+        if (ativo) {
+            console.log(`⭐ Item selecionado: ${ativo.textContent.substring(0, 70)}...`);
+        }
+
+        // 8. Confirmar com Enter
+        console.log('⏎ Pressionando Enter...');
+        produto.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter',
+            keyCode: 13,
+            which: 13,
+            bubbles: true
+        }));
+
+        await sleep(1000);
+
+        if (!processoAtivo) return;
+
+        // 9. Verificar se produto foi selecionado
+        const produtoId = document.querySelector('#produtoId')?.value;
+        if (!produtoId) {
+            throw new Error('❌ Produto não foi selecionado corretamente!');
+        }
+        console.log(`✅ Produto selecionado (ID: ${produtoId})`);
+
+        // 10. Preencher quantidade
+        console.log(`🔢 Quantidade: ${quantidade}`);
+        qtd.focus();
+        qtd.value = quantidade;
+        qtd.dispatchEvent(new Event('input', { bubbles: true }));
+        qtd.dispatchEvent(new Event('change', { bubbles: true }));
+        await sleep(500);
+
+        if (!processoAtivo) return;
+
+        // 11. Clicar em "Adicionar outro item"
+        console.log('➕ Adicionando item...');
+        btnNovo.click();
+        await sleep(800);
+
+        console.log('✅ Item adicionado com sucesso!\n');
+    }
+
+    // Inicializar
+    setTimeout(criarBotao, 1500);
+    setInterval(verificarBackup, 2000);
+})();
